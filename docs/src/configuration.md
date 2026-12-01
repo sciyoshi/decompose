@@ -167,7 +167,7 @@ processes:
 | `ready_log_line` | string (regex) | `null` | A regex pattern matched against process stdout/stderr. When a line matches, the process is marked as "log ready". Required if another process depends on this one with the `process_log_ready` condition. |
 | `restart_policy` | string | `no` | Restart behavior when the process exits. See [restart policies](#restart-policies) below. |
 | `backoff_seconds` | integer | `1` | Delay in seconds between restart attempts. |
-| `max_restarts` | integer or null | `null` | Maximum number of restarts. `null` means unlimited. |
+| `max_restarts` | integer or null | `null` | Maximum number of consecutive restarts; resets after a stable run. `null` means unlimited. |
 | `depends_on` | map | `{}` | Startup dependencies. See [Dependencies](#dependencies). |
 | `readiness_probe` | object | `null` | Health check that sets the "healthy" flag. See [Health probes](#health-probes). |
 | `liveness_probe` | object | `null` | Health check that restarts the process on failure. See [Health probes](#health-probes). |
@@ -182,8 +182,11 @@ processes:
 | `always` | Restart the process whenever it exits, regardless of exit code. |
 
 When a restart policy is active, `backoff_seconds` controls the delay between
-attempts and `max_restarts` caps the total number of restarts (set to `null`
-for unlimited).
+attempts and `max_restarts` caps consecutive restarts (set to `null` for
+unlimited). The restart count resets to zero once a run has stayed stable for
+60 seconds: running, initialized, alive, and ready when a `readiness_probe` or
+`ready_log_line` is configured. Override the window with the
+`DECOMPOSE_RESTART_RESET_MS` environment variable when starting the daemon.
 
 ---
 

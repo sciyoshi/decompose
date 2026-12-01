@@ -101,7 +101,8 @@ processes:
     ready_log_line: "regex pattern"  # Sets log_ready when matched in output.
     restart_policy: "no"             # no | on_failure | always
     backoff_seconds: 1               # Delay between restart attempts.
-    max_restarts: null               # Cap on restart count (null = unlimited).
+    max_restarts: null               # Cap on consecutive restarts (null = unlimited);
+                                     # resets after a stable run (DECOMPOSE_RESTART_RESET_MS).
 
     depends_on:
       other_service:

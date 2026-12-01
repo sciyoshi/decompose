@@ -1290,6 +1290,62 @@ processes:
 }
 
 #[test]
+fn restart_count_resets_after_stable_run() {
+    let (_root, project, runtime, state, _config) = setup_project();
+    let home = project.parent().expect("parent").join("home");
+
+    // Runs 1-2 crash immediately, run 3 stays up past the reset window
+    // before crashing, and run 4 stays up. Without the reset, run 3's crash
+    // would exhaust `max_restarts: 2` and leave the service failed.
+    let cfg_path = project.join("decompose.yaml");
+    fs::write(
+        &cfg_path,
+        r#"
+processes:
+  flaky:
+    command: |
+      n=$$(( $$(cat count 2>/dev/null || echo 0) + 1 )); echo $$n > count
+      case $$n in 1|2) exit 1 ;; 3) sleep 2; exit 1 ;; *) exec sleep 30 ;; esac
+    restart_policy: on_failure
+    backoff_seconds: 0
+    max_restarts: 2
+"#,
+    )
+    .expect("write config");
+    let cfg = cfg_path.to_string_lossy().to_string();
+    let env = [("DECOMPOSE_RESTART_RESET_MS", "500")];
+    let run = |args: &[&str]| run_cmd(&project, &runtime, &state, &home, args, &env, &[]);
+
+    assert_success(&run(&["--file", &cfg, "up", "--detach"]), "up");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let (reached, last) = loop {
+        let ps = run(&["--file", &cfg, "ps", "--json"]);
+        assert_success(&ps, "ps");
+        let last: Value =
+            serde_json::from_slice::<Value>(&ps.stdout).expect("ps json")["processes"][0].clone();
+        let count = fs::read_to_string(project.join("count")).unwrap_or_default();
+        if count.trim() == "4" && last["state"] == "running" {
+            break (true, last);
+        }
+        if std::time::Instant::now() >= deadline {
+            break (false, last);
+        }
+        thread::sleep(Duration::from_millis(200));
+    };
+
+    assert_success(&run(&["--file", &cfg, "down"]), "down");
+    assert!(
+        reached,
+        "expected fourth run to be running, last ps: {last}"
+    );
+    assert_eq!(
+        last["restart_count"], 1,
+        "restart count should restart from zero after the stable run"
+    );
+}
+
+#[test]
 fn restart_separator_appears_in_logs_between_runs() {
     let (_root, project, runtime, state, _config) = setup_project();
     let home = project.parent().expect("parent").join("home");

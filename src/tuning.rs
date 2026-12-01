@@ -23,6 +23,7 @@
 //! | `DECOMPOSE_SUPERVISOR_TICK_MS`       |     150 | Supervisor loop tick interval inside the daemon                    |
 //! | `DECOMPOSE_ORPHAN_TIMEOUT`           |      30 | Grace period (seconds) after parent death before auto-exit         |
 //! | `DECOMPOSE_ORPHAN_CHECK_MS`          |    1000 | Orphan watchdog tick interval inside the daemon                    |
+//! | `DECOMPOSE_RESTART_RESET_MS`         |   60000 | Stable uptime after which a process's restart count resets         |
 
 use std::time::Duration;
 
@@ -32,6 +33,7 @@ pub const ENV_IPC_TIMEOUT_MS: &str = "DECOMPOSE_IPC_TIMEOUT_MS";
 pub const ENV_SUPERVISOR_TICK_MS: &str = "DECOMPOSE_SUPERVISOR_TICK_MS";
 pub const ENV_ORPHAN_TIMEOUT_SECS: &str = "DECOMPOSE_ORPHAN_TIMEOUT";
 pub const ENV_ORPHAN_CHECK_MS: &str = "DECOMPOSE_ORPHAN_CHECK_MS";
+pub const ENV_RESTART_RESET_MS: &str = "DECOMPOSE_RESTART_RESET_MS";
 
 pub const DEFAULT_DAEMON_READY_TIMEOUT_MS: u64 = 300_000;
 pub const DEFAULT_DAEMON_READY_POLL_MS: u64 = 500;
@@ -39,6 +41,7 @@ pub const DEFAULT_IPC_TIMEOUT_MS: u64 = 5_000;
 pub const DEFAULT_SUPERVISOR_TICK_MS: u64 = 150;
 pub const DEFAULT_ORPHAN_TIMEOUT_SECS: u64 = 30;
 pub const DEFAULT_ORPHAN_CHECK_MS: u64 = 1_000;
+pub const DEFAULT_RESTART_RESET_MS: u64 = 60_000;
 
 /// Read a `u64` millisecond value from the given env var, falling back to
 /// `default_ms` if the var is unset. Malformed or zero values are logged to
@@ -101,6 +104,13 @@ pub fn orphan_timeout() -> Duration {
 /// How often the orphan watchdog polls the parent PID.
 pub fn orphan_check_interval() -> Duration {
     duration_ms_from_env(ENV_ORPHAN_CHECK_MS, DEFAULT_ORPHAN_CHECK_MS)
+}
+
+/// How long a process must stay stable (running, initialized, alive, and
+/// ready when readiness is configured) before its restart count resets, so
+/// `max_restarts` caps consecutive crash loops rather than lifetime restarts.
+pub fn restart_reset_after() -> Duration {
+    duration_ms_from_env(ENV_RESTART_RESET_MS, DEFAULT_RESTART_RESET_MS)
 }
 
 #[cfg(test)]

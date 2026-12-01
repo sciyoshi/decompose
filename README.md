@@ -510,7 +510,7 @@ processes:
 | `ready_log_line` | string (regex) | `null` | A regex pattern matched against process stdout/stderr. When a line matches, the process is marked as "log ready". Required if any other process depends on this one with `process_log_ready` condition. |
 | `restart_policy` | string | `no` | Restart behavior: `no` (never restart), `on_failure` (restart on non-zero exit), `always` (restart on any exit). |
 | `backoff_seconds` | integer | `1` | Delay in seconds between restart attempts. |
-| `max_restarts` | integer or null | `null` | Maximum number of restarts. `null` means unlimited. |
+| `max_restarts` | integer or null | `null` | Maximum number of consecutive restarts; resets after 60s of stable running. `null` means unlimited. |
 
 ### Dependencies
 

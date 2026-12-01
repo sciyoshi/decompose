@@ -1244,6 +1244,7 @@ pub fn build_process_instances(
                     started_once: false,
                     log_ready: false,
                     restart_count: 0,
+                    stable_since: None,
                     ready: false,
                     alive: true,
                     name_handle,

@@ -629,6 +629,11 @@ async fn supervisor_loop(state: SharedState, stop_tx: watch::Sender<bool>) {
             let mut guard = state.lock().await;
 
             guard.advance_stops();
+            let now = Instant::now();
+            let reset_window = crate::tuning::restart_reset_after();
+            for runtime in guard.processes.values_mut() {
+                runtime.track_stability(now, reset_window);
+            }
             if !guard.shutdown_requested {
                 let triggered = match guard.exit_mode {
                     ExitMode::WaitAll => false,
@@ -883,6 +888,7 @@ async fn publish_running(
         r.log_ready = false;
         r.ready = false;
         r.alive = true;
+        r.stable_since = None;
         if spec.post_start.is_empty() && !stopping {
             r.initialization.state = crate::model::InitializationState::Succeeded;
             r.initialization.initialized = true;
@@ -1312,6 +1318,7 @@ async fn apply_restart_decision(
                     }
                 }
             };
+        runtime.stable_since = None;
         if do_restart {
             runtime.status = ProcessStatus::Restarting;
             runtime.restart_count += 1;
@@ -2814,6 +2821,7 @@ mod tests {
             started_once,
             log_ready: false,
             restart_count: 0,
+            stable_since: None,
             ready: false,
             alive: true,
             name_handle: crate::model::make_name_handle(base.to_string()),
@@ -2968,6 +2976,57 @@ mod tests {
             db.log_ready = true;
         }
         assert!(dependencies_met(&candidate, &snapshot));
+    }
+
+    #[test]
+    fn restart_count_resets_after_stable_window() {
+        let window = Duration::from_secs(60);
+        let start = Instant::now();
+        let mut api = runtime_with("api", ProcessStatus::Running { pid: 42 }, true);
+        api.initialization.initialized = true;
+        api.spec.ready_log_line = Some("ready".into());
+        api.restart_count = 3;
+
+        // Not stable until the ready log line has matched.
+        assert!(!api.track_stability(start, window));
+        assert!(api.stable_since.is_none());
+
+        api.log_ready = true;
+        assert!(!api.track_stability(start, window));
+        assert!(!api.track_stability(start + Duration::from_secs(59), window));
+        assert_eq!(api.restart_count, 3);
+
+        // Losing liveness restarts the clock.
+        api.alive = false;
+        assert!(!api.track_stability(start + Duration::from_secs(61), window));
+        assert!(api.stable_since.is_none());
+        api.alive = true;
+        let restable = start + Duration::from_secs(62);
+        assert!(!api.track_stability(restable, window));
+        assert_eq!(api.restart_count, 3);
+
+        assert!(api.track_stability(restable + window, window));
+        assert_eq!(api.restart_count, 0);
+    }
+
+    #[test]
+    fn restart_count_does_not_reset_while_unready_or_stopped() {
+        let window = Duration::from_millis(1);
+        let start = Instant::now();
+        let mut api = runtime_with("api", ProcessStatus::Running { pid: 42 }, true);
+        api.initialization.initialized = true;
+        api.spec.readiness_probe =
+            Some(serde_yaml_ng::from_str("exec: {command: 'true'}").expect("probe"));
+        api.restart_count = 2;
+        api.track_stability(start, window);
+        api.track_stability(start + Duration::from_secs(1), window);
+        assert_eq!(api.restart_count, 2, "unready runs keep the count");
+
+        api.ready = true;
+        api.status = ProcessStatus::Restarting;
+        api.track_stability(start, window);
+        api.track_stability(start + Duration::from_secs(1), window);
+        assert_eq!(api.restart_count, 2, "non-running states keep the count");
     }
 
     fn fp(hash: &str, replicas: u16) -> ServiceFingerprint {

@@ -271,6 +271,11 @@ pub struct ProcessRuntime {
     pub started_once: bool,
     pub log_ready: bool,
     pub restart_count: u32,
+    /// When the current run became stable (see [`ProcessRuntime::is_stable`]).
+    /// Cleared whenever the process stops being stable or respawns. Once a
+    /// run stays stable for the restart-reset window, `restart_count` goes
+    /// back to zero so `max_restarts` only caps consecutive crash loops.
+    pub stable_since: Option<std::time::Instant>,
     /// Readiness flag: set by the readiness probe's success threshold,
     /// cleared by the failure threshold or on process (re)start. This is
     /// what `depends_on: process_healthy` gates on and what `ps` reports
@@ -295,6 +300,38 @@ pub struct ProcessRuntime {
     /// maps); tasks then continue looking up their own entry under the
     /// new name without restart.
     pub name_handle: NameHandle,
+}
+
+impl ProcessRuntime {
+    /// A run is stable when it is running, initialized, alive, and has met
+    /// every readiness signal it configures (readiness probe, ready log line).
+    pub fn is_stable(&self) -> bool {
+        matches!(self.status, ProcessStatus::Running { .. })
+            && self.initialization.initialized
+            && self.alive
+            && (self.spec.readiness_probe.is_none() || self.ready)
+            && (self.spec.ready_log_line.is_none() || self.log_ready)
+    }
+
+    /// Advance the stability clock and reset `restart_count` once the
+    /// current run has been stable for at least `window`. Returns `true`
+    /// when the count was reset.
+    pub fn track_stability(
+        &mut self,
+        now: std::time::Instant,
+        window: std::time::Duration,
+    ) -> bool {
+        if !self.is_stable() {
+            self.stable_since = None;
+            return false;
+        }
+        let since = *self.stable_since.get_or_insert(now);
+        if self.restart_count > 0 && now.saturating_duration_since(since) >= window {
+            self.restart_count = 0;
+            return true;
+        }
+        false
+    }
 }
 
 #[derive(Debug, Clone)]
