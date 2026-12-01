@@ -61,7 +61,7 @@
             nativeBuildInputs = [ pkgs.cargo pkgs.cacert ];
             # Includes Cargo.lock: refresh even for package-only version bumps.
             # See the Nix vendor check in .github/workflows/nix.yml.
-            outputHash = "sha256-OhDUx+VgOnAWpprPqQ2E9clW3fHeom7/dCzpFGOB55U=";
+            outputHash = "sha256-uMA9Z2QdnhHH+ZZ2zbaHaUrn2Ijhjg5E7/SfwzgTfik=";
             outputHashAlgo = "sha256";
             outputHashMode = "recursive";
             dontConfigure = true;
